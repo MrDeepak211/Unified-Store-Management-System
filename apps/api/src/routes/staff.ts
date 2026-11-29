@@ -33,6 +33,9 @@ export async function registerStaffRoutes(app: FastifyInstance) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !role || !["admin","manager","cashier","viewer"].includes(role) || !branchIds) {
       return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Provide a valid email, staff role and branch assignment list." } });
     }
+    if (role !== "admin" && branchIds.length === 0) {
+      return reply.code(400).send({ error: { code: "BRANCH_ASSIGNMENT_REQUIRED", message: "Assign at least one branch to manager, cashier and viewer accounts." } });
+    }
     if (actor.role !== "owner" && role === "admin") {
       return reply.code(403).send({ error: { code: "ROLE_ASSIGNMENT_DENIED", message: "Only the shop owner can invite another admin." } });
     }
@@ -82,6 +85,9 @@ export async function registerStaffRoutes(app: FastifyInstance) {
     const branchIds = validateBranchIds(body.branchIds);
     if ((role !== undefined && !["admin","manager","cashier","viewer"].includes(role)) || !branchIds) {
       return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Invalid role or branch assignments." } });
+    }
+    if (body.branchIds !== undefined && branchIds.length === 0 && role !== "admin") {
+      return reply.code(400).send({ error: { code: "BRANCH_ASSIGNMENT_REQUIRED", message: "Manager, cashier and viewer accounts must have at least one assigned branch." } });
     }
     if (actor.role !== "owner" && role === "admin") return reply.code(403).send({ error: { code: "ROLE_ASSIGNMENT_DENIED", message: "Only the shop owner can assign admin." } });
     const updated = await withTenantTransaction(actor.tenantId, async (client) => {
