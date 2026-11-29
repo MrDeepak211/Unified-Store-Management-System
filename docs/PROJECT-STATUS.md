@@ -58,4 +58,7 @@ This audit session could inspect repository files and CI records, but could not 
 5. Keep production launch blocked until independent security, tax, payment, backup/restore, monitoring, and operational gates pass.
 
 ## Progress updates
+- 2026-11-29: Merged PR #33 (`984c439c04d41c6ade4c60fae1df8512dbd23e38`) documenting the required `STAGING_DATABASE_CA_CERT` environment secret alongside `STAGING_MIGRATION_DATABASE_URL`; its validation workflow passed. This is a documentation fix only; no hosted database was touched.
+- 2026-11-29: Staging CI runs #390 and #391 passed after PR #32. Hosted staging database release remains **pending** until a separate staging Supabase project and least-privilege API runtime role are verified.
+
 Update this file after each verified milestone. Record status as **verified**, **user-confirmed**, or **pending** so plans are not confused with completed work.
