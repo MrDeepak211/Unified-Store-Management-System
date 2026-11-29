@@ -18,6 +18,7 @@ Unified Store Management System (USMS): multi-tenant retail SaaS with one shared
 - CI #384 also completed successfully: https://github.com/MrDeepak211/Unified-Store-Management-System/actions/runs/46000525712
 - Staging release issue: #28 https://github.com/MrDeepak211/Unified-Store-Management-System/issues/28
 - Dependency reproducibility issue: #29 (remediation verified; closed 2026-11-29) https://github.com/MrDeepak211/Unified-Store-Management-System/issues/29
+- Security review follow-up: #31 — staff branch-wide access should be explicit; open and release-blocking before real staff use: https://github.com/MrDeepak211/Unified-Store-Management-System/issues/31
 - GitHub staging environment secrets: **Deepak confirms these have already been configured.** Secret values are not accessible through the repository integration and must never be shared in chat.
 - The staging release workflow is manual and restricted to `staging`; it applies migrations and runs DB smoke checks using the staging migration credential and CA certificate.
 - No hosted staging migration/deployment or live payment test has been confirmed.
@@ -28,22 +29,27 @@ Unified Store Management System (USMS): multi-tenant retail SaaS with one shared
 - Updated `.github/workflows/ci.yml` to use `pnpm install --frozen-lockfile` and removed the generated-lockfile artifact upload.
 - Updated `.github/workflows/staging-database.yml` to use `pnpm install --frozen-lockfile`.
 - The CI run for the temporary recovery workflow definition (#382) failed before starting jobs due to an invalid conditional; that temporary recovery job was removed and the CI workflow corrected.
-- Corrected full CI runs #384 and #385 completed successfully, including the run at the documented staging head. The frozen-install acceptance criteria are met; issue #29 was closed after verification.
+- Corrected full CI runs #384 and #385 completed successfully, including the documented staging head. The frozen-install acceptance criteria are met; issue #29 was closed after verification.
+
+## Security review — first finding
+- Review of staff branch scoping found that omitted `branchIds` is normalized to an empty array, and an empty array means access to all branches. This behavior is documented and not a cross-tenant bypass, but it can unintentionally grant store-wide branch access to a cashier/manager/viewer if the inviter omits assignments.
+- Recorded as issue #31. Recommended fix: make store-wide branch access explicit, require branch assignments for restricted roles, add API-level tests, and review existing memberships before real staff use.
+- RLS policies in migration `0002` use transaction-local `app.tenant_id`; the runtime role must not own tenant tables or have `BYPASSRLS`. Actual staging runtime-role behavior remains unverified.
+- This repository review is not a full end-to-end or live staging verification.
 
 ## First-pass audit findings (repository review)
 - Monorepo contains API, POS, storefront, dashboard, super-admin shell, database package, and deployment workflows.
 - 23 SQL migrations are present through `0023_supplier_payment_allocations.sql`.
 - CI workflow includes migration against disposable PostgreSQL, RLS/tenant and stock smoke tests, API auth/route/integration tests, payment/refund/idempotency/receivable/offline queue tests, typecheck and build.
-- This repository review is not a full end-to-end or live staging verification.
-- Tenant access code verifies Supabase JWT, membership, role/branch scope, and uses transaction-local tenant context. SQL migrations enable tenant RLS; runtime DB must not own tables or have BYPASSRLS.
+- Tenant access code verifies Supabase JWT, membership, role/branch scope, and uses transaction-local tenant context.
 - UI apps do not have a full browser end-to-end acceptance suite in the repo; production readiness checklist remains open.
-- Remaining production work: independent security/tenant isolation review; staging E2E; Razorpay test-mode scenarios and refund reconciliation; GST invoice/credit-note review by qualified tax professional; offline conflict UX; backups/restore drill; monitoring/rate limits; unfinished super-admin/product features.
+- Remaining production work: resolve #31; independent security/tenant isolation review; staging E2E; Razorpay test-mode scenarios and refund reconciliation; GST invoice/credit-note review by qualified tax professional; offline conflict UX; backups/restore drill; monitoring/rate limits; unfinished super-admin/product features.
 
 ## Verification limitation
 This audit session could inspect repository files and CI records, but could not clone or execute the code locally because the execution environment could not resolve GitHub. Do not mark a local test run as completed.
 
 ## Next steps
-1. Continue targeted security review of tenant authorization, database roles/RLS, and API route boundaries; record findings as issues.
+1. Resolve issue #31 by choosing and implementing explicit branch-scope semantics for staff roles.
 2. Confirm a separate Supabase staging project and least-privilege runtime role (not the migration role).
 3. Run the manual `USMS Staging Database Release` workflow only after audit gate; inspect logs.
 4. Configure staging-only API/POS/storefront environments, then run acceptance checks with synthetic data.
