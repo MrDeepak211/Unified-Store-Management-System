@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertBranchAccess, assertRoleAccess, isTenantId, type TenantActor } from "./auth.js";
+import { assertBranchAccess, assertBranchScopeConfigured, assertRoleAccess, isTenantId, type TenantActor } from "./auth.js";
 
 const actor = (overrides: Partial<TenantActor> = {}): TenantActor => ({
   tenantId: "11111111-1111-4111-8111-111111111111",
@@ -29,8 +29,20 @@ test("blocks a staff member from an unassigned branch", () => {
   );
 });
 
-test("an empty branch assignment retains the documented all-branches meaning", () => {
-  assert.doesNotThrow(() => assertBranchAccess(actor({ branchIds: [] }), "44444444-4444-4444-8444-444444444444"));
+test("restricted staff with no branch assignment are denied", () => {
+  assert.throws(
+    () => assertBranchScopeConfigured(actor({ branchIds: [] })),
+    (error: unknown) => Boolean(error && typeof error === "object" && "statusCode" in error && error.statusCode === 403),
+  );
+  assert.throws(
+    () => assertBranchAccess(actor({ branchIds: [] }), "44444444-4444-4444-8444-444444444444"),
+    (error: unknown) => Boolean(error && typeof error === "object" && "statusCode" in error && error.statusCode === 403),
+  );
+});
+
+test("owner and admin retain explicit all-branch access when assignment is empty", () => {
+  assert.doesNotThrow(() => assertBranchScopeConfigured(actor({ role: "owner", branchIds: [] })));
+  assert.doesNotThrow(() => assertBranchAccess(actor({ role: "admin", branchIds: [] }), "44444444-4444-4444-8444-444444444444"));
 });
 
 test("enforces role allow-lists and preserves owner/admin role boundaries", () => {
