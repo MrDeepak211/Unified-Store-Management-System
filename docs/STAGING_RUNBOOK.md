@@ -8,27 +8,29 @@ This runbook is for the first private staging deployment. Do not use production 
 2. In **Project Settings → Database**, copy the direct/session connection string for the database migration account. Prefer the direct connection for schema migrations.
 3. Keep the project region close to the intended users. The free plan has usage, pause and availability limits; it is suitable for a prototype, not a production uptime promise.
 4. Do not commit connection strings, JWT signing secrets, service-role keys or payment secrets to Git.
+5. Download the Supabase database CA certificate for this project. The staging workflow requires it for TLS verification; do not disable certificate verification.
 
 ## 2. Configure GitHub
 
 In the repository, open **Settings → Environments** and create an environment named `staging`.
 
-Add this environment secret:
+Add these environment secrets:
 
 | Secret | Purpose |
 |---|---|
 | `STAGING_MIGRATION_DATABASE_URL` | Staging PostgreSQL connection string used only by the manually dispatched migration workflow |
+| `STAGING_DATABASE_CA_CERT` | Contents of the staging Supabase database CA certificate, used to verify the TLS connection |
 
-The workflow is restricted to the `staging` branch. After adding the secret, open **Actions → USMS Staging Database Release → Run workflow**, select `staging`, and run it. Review the migration log before proceeding.
+The workflow checks that both secrets are present and is restricted to the `staging` branch. After adding both secrets, open **Actions → USMS Staging Database Release → Run workflow**, select `staging`, and run it only after the runtime-role/release gate in issue #28 is satisfied. Review the migration and smoke-test logs before proceeding.
 
-Do not point this secret at a production database. The migration account needs schema-change privileges; it must not be used as the API runtime account.
+Do not point either secret at a production database. The migration account needs schema-change privileges; it must not be used as the API runtime account.
 
 ## 3. Configure the API runtime
 
 Deploy the Fastify API as a separate Node.js service. Configure server-side environment variables from `apps/api/.env.example`:
 
 - `DATABASE_URL`: a least-privilege runtime database connection, not the migration account.
-- `DATABASE_SSL=true` when the provider requires TLS.
+- `DATABASE_SSL=true` when the provider requires TLS; provide the provider CA certificate using the runtime's supported configuration.
 - `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, and `SUPABASE_JWT_AUDIENCE`: values from the staging Supabase Auth project.
 - `WEB_ORIGIN`: exact HTTPS origins of the staging POS and storefront.
 - `ORDER_TRACKING_SECRET`: a unique random secret of at least 32 characters.
