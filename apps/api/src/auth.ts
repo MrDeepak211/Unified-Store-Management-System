@@ -79,10 +79,18 @@ export async function requireTenantActor(
 
   if (!actor) throw Object.assign(new Error("You do not have access to this shop."), { statusCode: 403 });
   assertRoleAccess(actor.role, allowedRoles);
+  assertBranchScopeConfigured(actor);
   return actor;
 }
 
+export function assertBranchScopeConfigured(actor: TenantActor) {
+  if (actor.role !== "owner" && actor.role !== "admin" && actor.branchIds.length === 0) {
+    throw Object.assign(new Error("Assign this staff account to at least one branch before granting access."), { statusCode: 403 });
+  }
+}
+
 export function assertBranchAccess(actor: TenantActor, branchId: string) {
+  assertBranchScopeConfigured(actor);
   if (actor.branchIds.length > 0 && !actor.branchIds.includes(branchId)) {
     throw Object.assign(new Error("Your staff account is not assigned to this branch."), { statusCode: 403 });
   }
