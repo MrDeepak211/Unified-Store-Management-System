@@ -8,9 +8,9 @@ This checklist is an engineering work plan, not a security certification. A cont
 
 - [x] Weekly Dependabot updates for npm workspace dependencies and GitHub Actions.
 - [x] Gitleaks scan on pushes and pull requests to main/staging, plus weekly and manual runs. Full Git history is checked out.
-- [x] pnpm audit against the committed lockfile; high and critical advisories fail the job.
-- [x] Dependency Review on pull requests; high and critical dependency changes fail the job.
-- [ ] Confirm the new Security workflow passes on this branch and on a pull request.
+- [x] pnpm audit against the committed lockfile; high and critical findings block the job, with package/severity/range details published in the workflow summary.
+- [ ] Enable GitHub Dependency Graph in repository Settings > Security & analysis before adding Dependency Review. The current repository setting does not support that action, so the workflow does not invoke it yet.
+- [ ] Confirm the revised Security workflow passes on a pull request.
 
 ## Application security verification
 
@@ -55,7 +55,7 @@ This checklist is an engineering work plan, not a security certification. A cont
 
 ## Rate-limiting design requirement
 
-The API is deployed in a potentially multi-instance environment. A process-local in-memory limiter can reset on restart and will not coordinate across instances. Production abuse protection must use a shared store or a verified edge/WAF rate-limit policy, with route-specific limits and trusted-proxy handling. Do not treat a local development limiter as production protection.
+The API is deployed in a potentially multi-instance environment. A process-local in-memory limiter can reset on restart and will not coordinate across instances. Production abuse protection must use a shared store or a verified edge/WAF rate-limit policy, with route-specific limits and trusted-proxy handling. Do not treat a local development limiter as a production control.
 
 ## Secret handling
 
