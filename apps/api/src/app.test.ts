@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildApp } from "./app.js";
+import { normalizeOnboardingBody } from "./routes/onboarding.js";
+import { validateBranchIds } from "./routes/staff.js";
 test("API health and metadata endpoints are available without authentication", async () => {
   const app = await buildApp();
   try {
