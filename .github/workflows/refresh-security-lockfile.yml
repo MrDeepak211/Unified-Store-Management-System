@@ -14,7 +14,6 @@ permissions:
 
 jobs:
   refresh-and-verify:
-    if: github.event.head_commit.message != 'chore(security): refresh pnpm lockfile'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout security branch
