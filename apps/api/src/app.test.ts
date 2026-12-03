@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildApp } from "./app.js";
-
 test("API health and metadata endpoints are available without authentication", async () => {
   const app = await buildApp();
   try {
@@ -93,7 +92,7 @@ test("onboarding validation rejects wrong runtime types and malformed contact de
   assert.equal(normalizeOnboardingBody({ shopName: "Sample Shop", slug: "sample-shop", supportEmail: 123 }), null);
   assert.equal(normalizeOnboardingBody({ shopName: "Sample Shop", slug: "sample-shop", supportPhone: {} }), null);
   assert.equal(normalizeOnboardingBody({ shopName: "Sample Shop", slug: "sample-shop", supportEmail: "not-an-email" }), null);
-  assert.equal(normalizeOnboardingBody({ shopName: "Sample\\nShop", slug: "sample-shop" }), null);
+  assert.equal(normalizeOnboardingBody({ shopName: "Sample\nShop", slug: "sample-shop" }), null);
   assert.equal(normalizeOnboardingBody(["Sample Shop", "sample-shop"]), null);
 });
 
