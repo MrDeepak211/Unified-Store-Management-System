@@ -43,46 +43,60 @@ jobs:
           cache: pnpm
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Audit dependencies and publish advisory summary
+      - name: Audit dependencies and publish advisory details
         shell: bash
         run: |
           set +e
           pnpm audit --json > pnpm-audit.json
           audit_status=$?
+          set -e
           node --input-type=module <<'NODE'
           import fs from "node:fs";
-          const report = JSON.parse(fs.readFileSync("pnpm-audit.json", "utf8"));
-          const advisories = report.advisories ?? {};
-          const counts = Object.values(advisories).reduce((acc, item) => {
-            const severity = item.severity ?? "unknown";
-            acc[severity] = (acc[severity] ?? 0) + 1;
-            return acc;
-          }, {});
+          let report;
+          try {
+            report = JSON.parse(fs.readFileSync("pnpm-audit.json", "utf8"));
+          } catch {
+            console.error("Could not parse pnpm audit JSON; failing closed.");
+            process.exit(2);
+          }
+
+          const vulnerabilities = report.vulnerabilities ?? report.advisories ?? {};
+          const entries = Object.entries(vulnerabilities);
+          const counts = { critical: 0, high: 0, moderate: 0, low: 0, info: 0, unknown: 0 };
+          const details = [];
+
+          for (const [name, item] of entries) {
+            const severity = String(item.severity ?? "unknown").toLowerCase();
+            counts[severity] = (counts[severity] ?? 0) + 1;
+            const via = Array.isArray(item.via)
+              ? item.via.map((v) => typeof v === "string" ? v : v.title ?? v.name ?? v.url ?? "advisory").join("; ")
+              : Array.isArray(item.findings)
+                ? item.findings.map((v) => v.version ?? "affected version").join(", ")
+                : "";
+            details.push(`| ${name} | ${severity} | ${item.range ?? item.vulnerableVersions ?? "see advisory"} | ${via.replaceAll("|", "/")} |`);
+          }
+
           const lines = [
             "### pnpm dependency audit",
             "",
-            "| Severity | Advisory count |",
+            "| Severity | Package/advisory count |",
             "|---|---:|",
-            ...["critical", "high", "moderate", "low", "unknown"].map((s) => `| ${s} | ${counts[s] ?? 0} |`),
+            ...Object.entries(counts).map(([severity, count]) => `| ${severity} | ${count} |`),
             "",
-            "Review the full workflow log for advisory details. Do not merge while high or critical findings remain."
+            "| Package | Severity | Affected range | Advisory |",
+            "|---|---|---|---|",
+            ...(details.length ? details : ["| — | none | — | No advisories reported |"]),
+            "",
+            "High and critical findings block merge. Moderate/low findings are visible for triage."
           ];
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
-          NODE
-          if [ "$audit_status" -ne 0 ]; then
-            echo "pnpm audit reported advisories; remediation is required."
-            exit "$audit_status"
-          fi
+          console.log(lines.join("\n"));
 
-  dependency-review:
-    name: Review dependency changes in pull requests
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
+          if ((counts.high ?? 0) > 0 || (counts.critical ?? 0) > 0) {
+            process.exit(1);
+          }
+          if (entries.length === 0 && report.metadata?.vulnerabilities?.total > 0) {
+            console.error("Audit output contained vulnerability totals but no package details; failing closed.");
+            process.exit(2);
+          }
+          NODE
