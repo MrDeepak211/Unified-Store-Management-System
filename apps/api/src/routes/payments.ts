@@ -91,7 +91,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     const client = await getPool().connect();
     try {
       await client.query("BEGIN");
-      const tenant = await client.query("SELECT id FROM tenants WHERE slug = $1 AND status = 'active' LIMIT 1", [request.params.slug.toLowerCase()]);
+      const tenant = await client.query("SELECT id FROM tenants WHERE slug = $1 AND status = 'active' LIMIT 1", [slug]);
       const tenantId = tenant.rows[0]?.id as string | undefined;
       if (!tenantId) {
         await client.query("ROLLBACK");
@@ -216,7 +216,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     let order: { id: string; branch_id: string; status: string; payment_status: string; reservation_expires_at: Date; grand_total: string };
     try {
       await client.query("BEGIN");
-      const tenant = await client.query("SELECT id FROM tenants WHERE slug = $1 AND status = 'active' LIMIT 1", [request.params.slug.toLowerCase()]);
+      const tenant = await client.query("SELECT id FROM tenants WHERE slug = $1 AND status = 'active' LIMIT 1", [slug]);
       tenantId = tenant.rows[0]?.id as string;
       if (!tenantId) {
         await client.query("ROLLBACK");
