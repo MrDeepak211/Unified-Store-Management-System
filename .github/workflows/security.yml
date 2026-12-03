@@ -1,0 +1,107 @@
+name: USMS Security
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main, staging]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Scan repository and history for leaked secrets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-audit:
+    name: Refresh lockfile and audit dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          fetch-depth: 0
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install exact committed dependency graph
+        run: pnpm install --frozen-lockfile
+      - name: Audit dependencies and publish advisory details
+        shell: bash
+        run: |
+          set +e
+          pnpm audit --json > pnpm-audit.json
+          audit_status=$?
+          set -e
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          let report;
+          try {
+            report = JSON.parse(fs.readFileSync("pnpm-audit.json", "utf8"));
+          } catch {
+            console.error("Could not parse pnpm audit JSON; failing closed.");
+            process.exit(2);
+          }
+
+          const vulnerabilities = report.vulnerabilities ?? report.advisories ?? {};
+          const entries = Object.entries(vulnerabilities);
+          const counts = { critical: 0, high: 0, moderate: 0, low: 0, info: 0, unknown: 0 };
+          const details = [];
+
+          for (const [key, item] of entries) {
+            const severity = String(item.severity ?? "unknown").toLowerCase();
+            counts[severity] = (counts[severity] ?? 0) + 1;
+            const packageName = item.module_name ?? item.name ?? item.packageName ?? key;
+            const advisory = item.title ?? item.overview ?? item.url ?? item.github_advisory_id ?? "";
+            const affected = item.range ?? item.vulnerableVersions ?? item.findings?.map((f) => f.version).join(", ") ?? "see advisory";
+            details.push(`| ${packageName} | ${severity} | ${String(affected).replaceAll("|", "/")} | ${String(advisory).replaceAll("|", "/")} |`);
+          }
+
+          const lines = [
+            "### pnpm dependency audit",
+            "",
+            "| Severity | Advisory count |",
+            "|---|---:|",
+            ...Object.entries(counts).map(([severity, count]) => `| ${severity} | ${count} |`),
+            "",
+            "| Package | Severity | Affected range | Advisory |",
+            "|---|---|---|---|",
+            ...(details.length ? details : ["| — | none | — | No advisories reported |"]),
+            "",
+            "High and critical findings block merge. Moderate/low findings remain visible for triage."
+          ];
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          console.log(lines.join("\n"));
+
+          if ((counts.high ?? 0) > 0 || (counts.critical ?? 0) > 0) process.exit(1);
+          if (entries.length === 0 && report.metadata?.vulnerabilities?.total > 0) {
+            console.error("Audit output contained vulnerability totals but no package details; failing closed.");
+            process.exit(2);
+          }
+          NODE
+      - name: Typecheck workspace
+        run: pnpm typecheck
+      - name: Build workspace
+        run: pnpm build
