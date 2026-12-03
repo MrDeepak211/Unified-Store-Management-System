@@ -10,6 +10,12 @@ type GatewayConfigBody = { keyId?: string; keySecret?: string; webhookSecret?: s
 type StartPaymentBody = { trackingToken?: string };
 type VerifyPaymentBody = { trackingToken?: string; razorpayOrderId?: string; razorpayPaymentId?: string; razorpaySignature?: string };
 
+const STORE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
+const ORDER_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TRACKING_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
+const RAZORPAY_ORDER_ID_PATTERN = /^order_[A-Za-z0-9]{6,64}$/;
+const RAZORPAY_PAYMENT_ID_PATTERN = /^pay_[A-Za-z0-9]{6,64}$/;
+
 function amountToPaise(value: string): number {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
   if (!match) throw new Error("Invalid order amount.");
@@ -76,7 +82,9 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { slug: string; orderId: string }; Body: StartPaymentBody }>("/api/v1/storefront/:slug/orders/:orderId/payment", async (request, reply) => {
     const token = request.body?.trackingToken;
-    if (!token || token.length < 32 || token.length > 128) {
+    const slug = request.params.slug.toLowerCase();
+    if (typeof token !== "string" || !TRACKING_TOKEN_PATTERN.test(token) ||
+        !STORE_SLUG_PATTERN.test(slug) || !ORDER_UUID_PATTERN.test(request.params.orderId)) {
       return reply.code(400).send({ error: { code: "TRACKING_TOKEN_REQUIRED", message: "Order tracking token is required." } });
     }
     const tokenHash = createHash("sha256").update(token).digest("hex");
@@ -192,7 +200,12 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { slug: string; orderId: string }; Body: VerifyPaymentBody }>("/api/v1/storefront/:slug/orders/:orderId/verify-payment", async (request, reply) => {
     const body = request.body ?? {};
-    if (!body.trackingToken || !body.razorpayOrderId || !body.razorpayPaymentId || !body.razorpaySignature) {
+    const slug = request.params.slug.toLowerCase();
+    if (typeof body.trackingToken !== "string" || !TRACKING_TOKEN_PATTERN.test(body.trackingToken) ||
+        typeof body.razorpayOrderId !== "string" || !RAZORPAY_ORDER_ID_PATTERN.test(body.razorpayOrderId) ||
+        typeof body.razorpayPaymentId !== "string" || !RAZORPAY_PAYMENT_ID_PATTERN.test(body.razorpayPaymentId) ||
+        typeof body.razorpaySignature !== "string" || !/^[0-9a-f]{64}$/i.test(body.razorpaySignature) ||
+        !STORE_SLUG_PATTERN.test(slug) || !ORDER_UUID_PATTERN.test(request.params.orderId)) {
       return reply.code(400).send({ error: { code: "PAYMENT_DETAILS_REQUIRED", message: "Payment callback details are incomplete." } });
     }
     const tokenHash = createHash("sha256").update(body.trackingToken).digest("hex");
