@@ -6,9 +6,12 @@ type StaffRole = "admin" | "manager" | "cashier" | "viewer";
 type InviteBody = { email?: string; role?: StaffRole; branchIds?: string[] };
 type UpdateBody = { role?: StaffRole; branchIds?: string[]; isActive?: boolean };
 
-function validateBranchIds(value: unknown): string[] | null {
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateBranchIds(value: unknown): string[] | null {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 100 || value.some((id) => typeof id !== "string")) return null;
+  if (!Array.isArray(value) || value.length > 100 || value.some((id) => typeof id !== "string" || !UUID_PATTERN.test(id))) return null;
   return [...new Set(value as string[])];
 }
 
@@ -30,7 +33,7 @@ export async function registerStaffRoutes(app: FastifyInstance) {
     const email = typeof request.body?.email === "string" ? request.body.email.trim().toLowerCase() : "";
     const role = request.body?.role;
     const branchIds = validateBranchIds(request.body?.branchIds);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !role || !["admin","manager","cashier","viewer"].includes(role) || !branchIds) {
+    if (email.length > 254 || !EMAIL_PATTERN.test(email) || !role || !["admin","manager","cashier","viewer"].includes(role) || !branchIds) {
       return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Provide a valid email, staff role and branch assignment list." } });
     }
     if (role !== "admin" && branchIds.length === 0) {
@@ -83,13 +86,16 @@ export async function registerStaffRoutes(app: FastifyInstance) {
     const body = request.body ?? {};
     const role = body.role;
     const branchIds = validateBranchIds(body.branchIds);
-    if ((role !== undefined && !["admin","manager","cashier","viewer"].includes(role)) || !branchIds) {
+    if ((role !== undefined && !["admin","manager","cashier","viewer"].includes(role)) || !branchIds || (body.isActive !== undefined && typeof body.isActive !== "boolean")) {
       return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Invalid role or branch assignments." } });
     }
     if (body.branchIds !== undefined && branchIds.length === 0 && role !== "admin") {
       return reply.code(400).send({ error: { code: "BRANCH_ASSIGNMENT_REQUIRED", message: "Manager, cashier and viewer accounts must have at least one assigned branch." } });
     }
     if (actor.role !== "owner" && role === "admin") return reply.code(403).send({ error: { code: "ROLE_ASSIGNMENT_DENIED", message: "Only the shop owner can assign admin." } });
+    if (!UUID_PATTERN.test(request.params.membershipId)) {
+      return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Staff membership ID must be a valid UUID." } });
+    }
     const updated = await withTenantTransaction(actor.tenantId, async (client) => {
       const target = await client.query("SELECT id, role FROM tenant_memberships WHERE tenant_id = $1 AND id = $2 FOR UPDATE", [actor.tenantId, request.params.membershipId]);
       if (!target.rowCount || target.rows[0].role === "owner") return null;
