@@ -4,13 +4,73 @@ import type { FastifyInstance } from "fastify";
 import { getPool } from "../db.js";
 import { notifyInventoryChanged } from "./inventoryEvents.js";
 
-type OnlineOrderBody = {
-  customerName?: string;
-  customerPhone?: string;
-  customerEmail?: string;
-  deliveryAddress?: { line1?: string; line2?: string; city?: string; state?: string; pincode?: string; country?: string };
-  items?: Array<{ productId: string; quantity: number }>;
+type NormalizedOnlineOrderBody = {
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string | null;
+  deliveryAddress: { line1: string; line2: string | null; city: string; state: string; pincode: string; country: string };
+  items: Array<{ productId: string; quantity: number }>;
 };
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const STORE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
+const TRACKING_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
+const CONTROL_CHARACTERS = /[\\u0000-\\u001f\\u007f]/;
+const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const PHONE_PATTERN = /^[+0-9() -]{6,20}$/;
+
+export function normalizeOnlineOrderBody(value: unknown): NormalizedOnlineOrderBody | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const body = value as Record<string, unknown>;
+  const address = body.deliveryAddress;
+  if (!address || typeof address !== "object" || Array.isArray(address)) return null;
+  const addressRecord = address as Record<string, unknown>;
+
+  const customerName = typeof body.customerName === "string" ? body.customerName.trim() : "";
+  const customerPhone = typeof body.customerPhone === "string" ? body.customerPhone.trim() : "";
+  const customerEmail = body.customerEmail === undefined || body.customerEmail === null || body.customerEmail === ""
+    ? null
+    : typeof body.customerEmail === "string" ? body.customerEmail.trim().toLowerCase() : undefined;
+  const line1 = typeof addressRecord.line1 === "string" ? addressRecord.line1.trim() : "";
+  const line2 = addressRecord.line2 === undefined || addressRecord.line2 === null || addressRecord.line2 === ""
+    ? null
+    : typeof addressRecord.line2 === "string" ? addressRecord.line2.trim() : undefined;
+  const city = typeof addressRecord.city === "string" ? addressRecord.city.trim() : "";
+  const state = typeof addressRecord.state === "string" ? addressRecord.state.trim() : "";
+  const pincode = typeof addressRecord.pincode === "string" ? addressRecord.pincode.trim() : "";
+  const country = addressRecord.country === undefined || addressRecord.country === null || addressRecord.country === ""
+    ? "India"
+    : typeof addressRecord.country === "string" ? addressRecord.country.trim() : undefined;
+
+  if (
+    customerName.length < 2 || customerName.length > 120 || CONTROL_CHARACTERS.test(customerName) ||
+    !PHONE_PATTERN.test(customerPhone) ||
+    customerEmail === undefined || (customerEmail !== null && (customerEmail.length > 254 || !EMAIL_PATTERN.test(customerEmail))) ||
+    line1.length < 2 || line1.length > 120 || CONTROL_CHARACTERS.test(line1) ||
+    line2 === undefined || (line2 !== null && (line2.length > 120 || CONTROL_CHARACTERS.test(line2))) ||
+    city.length < 2 || city.length > 80 || CONTROL_CHARACTERS.test(city) ||
+    state.length < 2 || state.length > 80 || CONTROL_CHARACTERS.test(state) ||
+    !/^\\d{6}$/.test(pincode) ||
+    country === undefined || country.length < 2 || country.length > 56 || CONTROL_CHARACTERS.test(country) ||
+    !Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50
+  ) return null;
+
+  const items: Array<{ productId: string; quantity: number }> = [];
+  for (const value of body.items) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const item = value as Record<string, unknown>;
+    if (typeof item.productId !== "string" || !UUID_PATTERN.test(item.productId) ||
+        !Number.isSafeInteger(item.quantity) || (item.quantity as number) < 1 || (item.quantity as number) > 100) return null;
+    items.push({ productId: item.productId, quantity: item.quantity as number });
+  }
+  if (new Set(items.map((item) => item.productId)).size !== items.length) return null;
+
+  return {
+    customerName, customerPhone, customerEmail,
+    deliveryAddress: { line1, line2, city, state, pincode, country },
+    items,
+  };
+}
 
 function cents(value: string): bigint {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
@@ -51,7 +111,7 @@ export async function registerOnlineOrderRoutes(app: FastifyInstance) {
       await client.query("BEGIN");
       const tenantResult = await client.query(
         "SELECT id FROM tenants WHERE slug = $1 AND status = 'active' LIMIT 1",
-        [request.params.slug.toLowerCase()],
+        [slug],
       );
       const tenantId = tenantResult.rows[0]?.id as string | undefined;
       if (!tenantId) {
@@ -161,7 +221,9 @@ export async function registerOnlineOrderRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { slug: string; orderId: string }; Querystring: { token?: string } }>("/api/v1/storefront/:slug/orders/:orderId", async (request, reply) => {
     const token = request.query.token;
-    if (!token || token.length < 32 || token.length > 128) {
+    const slug = request.params.slug.toLowerCase();
+    if (typeof token !== "string" || !TRACKING_TOKEN_PATTERN.test(token) ||
+        !STORE_SLUG_PATTERN.test(slug) || !UUID_PATTERN.test(request.params.orderId)) {
       return reply.code(400).send({ error: { code: "TRACKING_TOKEN_REQUIRED", message: "A valid order tracking token is required." } });
     }
     const tokenHash = createHash("sha256").update(token).digest("hex");
