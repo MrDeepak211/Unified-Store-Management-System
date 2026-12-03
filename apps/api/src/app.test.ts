@@ -75,3 +75,34 @@ test("protected routes reject malformed tenant identifiers before database acces
     await app.close();
   }
 });
+
+import { normalizeOnboardingBody } from "./routes/onboarding.js";
+import { validateBranchIds } from "./routes/staff.js";
+
+test("onboarding validation rejects wrong runtime types and malformed contact details", () => {
+  const valid = normalizeOnboardingBody({ shopName: "Sample Shop", slug: "sample-shop" });
+  assert.deepEqual(valid, {
+    shopName: "Sample Shop",
+    slug: "sample-shop",
+    branchName: "Main Branch",
+    branchCode: "MAIN",
+    supportEmail: "",
+    supportPhone: "",
+  });
+
+  assert.equal(normalizeOnboardingBody({ shopName: "Sample Shop", slug: "sample-shop", supportEmail: 123 }), null);
+  assert.equal(normalizeOnboardingBody({ shopName: "Sample Shop", slug: "sample-shop", supportPhone: {} }), null);
+  assert.equal(normalizeOnboardingBody({ shopName: "Sample Shop", slug: "sample-shop", supportEmail: "not-an-email" }), null);
+  assert.equal(normalizeOnboardingBody({ shopName: "Sample\\nShop", slug: "sample-shop" }), null);
+  assert.equal(normalizeOnboardingBody(["Sample Shop", "sample-shop"]), null);
+});
+
+test("staff branch assignments accept only bounded, canonical UUID lists", () => {
+  const branchId = "123e4567-e89b-42d3-a456-426614174000";
+  assert.deepEqual(validateBranchIds([branchId, branchId]), [branchId]);
+  assert.deepEqual(validateBranchIds(undefined), []);
+  assert.equal(validateBranchIds(["not-a-uuid"]), null);
+  assert.equal(validateBranchIds({ branchId }), null);
+  assert.equal(validateBranchIds(Array.from({ length: 101 }, (_, index) =>
+    `123e4567-e89b-42d3-a456-${String(index).padStart(12, "0")}`)), null);
+});
