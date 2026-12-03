@@ -7,7 +7,7 @@ type InviteBody = { email?: string; role?: StaffRole; branchIds?: string[] };
 type UpdateBody = { role?: StaffRole; branchIds?: string[]; isActive?: boolean };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function validateBranchIds(value: unknown): string[] | null {
   if (value === undefined) return [];
@@ -33,7 +33,7 @@ export async function registerStaffRoutes(app: FastifyInstance) {
     const email = typeof request.body?.email === "string" ? request.body.email.trim().toLowerCase() : "";
     const role = request.body?.role;
     const branchIds = validateBranchIds(request.body?.branchIds);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !role || !["admin","manager","cashier","viewer"].includes(role) || !branchIds) {
+    if (email.length > 254 || !EMAIL_PATTERN.test(email) || !role || !["admin","manager","cashier","viewer"].includes(role) || !branchIds) {
       return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Provide a valid email, staff role and branch assignment list." } });
     }
     if (role !== "admin" && branchIds.length === 0) {
