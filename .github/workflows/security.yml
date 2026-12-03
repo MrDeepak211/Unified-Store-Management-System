@@ -43,8 +43,36 @@ jobs:
           cache: pnpm
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Fail on high or critical dependency advisories
-        run: pnpm audit --audit-level=high
+      - name: Audit dependencies and publish advisory summary
+        shell: bash
+        run: |
+          set +e
+          pnpm audit --json > pnpm-audit.json
+          audit_status=$?
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const report = JSON.parse(fs.readFileSync("pnpm-audit.json", "utf8"));
+          const advisories = report.advisories ?? {};
+          const counts = Object.values(advisories).reduce((acc, item) => {
+            const severity = item.severity ?? "unknown";
+            acc[severity] = (acc[severity] ?? 0) + 1;
+            return acc;
+          }, {});
+          const lines = [
+            "### pnpm dependency audit",
+            "",
+            "| Severity | Advisory count |",
+            "|---|---:|",
+            ...["critical", "high", "moderate", "low", "unknown"].map((s) => `| ${s} | ${counts[s] ?? 0} |`),
+            "",
+            "Review the full workflow log for advisory details. Do not merge while high or critical findings remain."
+          ];
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          NODE
+          if [ "$audit_status" -ne 0 ]; then
+            echo "pnpm audit reported advisories; remediation is required."
+            exit "$audit_status"
+          fi
 
   dependency-review:
     name: Review dependency changes in pull requests
@@ -52,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
     steps:
       - name: Review dependency changes
         uses: actions/dependency-review-action@v4
