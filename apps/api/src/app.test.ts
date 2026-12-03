@@ -77,8 +77,6 @@ test("protected routes reject malformed tenant identifiers before database acces
   }
 });
 
-import { normalizeOnboardingBody } from "./routes/onboarding.js";
-import { validateBranchIds } from "./routes/staff.js";
 
 test("onboarding validation rejects wrong runtime types and malformed contact details", () => {
   const valid = normalizeOnboardingBody({ shopName: "Sample Shop", slug: "sample-shop" });
