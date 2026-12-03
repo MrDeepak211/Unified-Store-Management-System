@@ -15,8 +15,8 @@ type NormalizedOnlineOrderBody = {
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const STORE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 const TRACKING_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
-const CONTROL_CHARACTERS = /[\\u0000-\\u001f\\u007f]/;
-const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[+0-9() -]{6,20}$/;
 
 export function normalizeOnlineOrderBody(value: unknown): NormalizedOnlineOrderBody | null {
@@ -50,7 +50,7 @@ export function normalizeOnlineOrderBody(value: unknown): NormalizedOnlineOrderB
     line2 === undefined || (line2 !== null && (line2.length > 120 || CONTROL_CHARACTERS.test(line2))) ||
     city.length < 2 || city.length > 80 || CONTROL_CHARACTERS.test(city) ||
     state.length < 2 || state.length > 80 || CONTROL_CHARACTERS.test(state) ||
-    !/^\\d{6}$/.test(pincode) ||
+    !/^\d{6}$/.test(pincode) ||
     country === undefined || country.length < 2 || country.length > 56 || CONTROL_CHARACTERS.test(country) ||
     !Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50
   ) return null;
@@ -87,18 +87,15 @@ function money(value: bigint): string {
 }
 
 export async function registerOnlineOrderRoutes(app: FastifyInstance) {
-  app.post<{ Params: { slug: string }; Body: OnlineOrderBody }>("/api/v1/storefront/:slug/orders", async (request, reply) => {
+  app.post<{ Params: { slug: string }; Body: unknown }>("/api/v1/storefront/:slug/orders", async (request, reply) => {
     const key = request.headers["idempotency-key"];
-    const body = request.body ?? {};
-    if (typeof key !== "string" || key.length < 8 || key.length > 128) {
-      return reply.code(400).send({ error: { code: "IDEMPOTENCY_KEY_REQUIRED", message: "Checkout requires a unique Idempotency-Key header." } });
+    const body = normalizeOnlineOrderBody(request.body);
+    const slug = request.params.slug.toLowerCase();
+    if (typeof key !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(key)) {
+      return reply.code(400).send({ error: { code: "IDEMPOTENCY_KEY_REQUIRED", message: "Checkout requires a valid unique Idempotency-Key header." } });
     }
-    if (!body.customerName?.trim() || !body.customerPhone?.trim() || !body.deliveryAddress?.line1?.trim() || !body.deliveryAddress?.city?.trim() || !body.deliveryAddress?.state?.trim() || !/^\d{6}$/.test(body.deliveryAddress?.pincode ?? "") || (body.customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail)) || !Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
-      return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Customer name, phone, delivery address, six-digit PIN code and at least one item are required." } });
-    }
-    const ids = body.items.map((item) => item.productId);
-    if (new Set(ids).size !== ids.length || body.items.some((item) => !item.productId || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 100)) {
-      return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Use unique products with whole-number quantities from 1 to 100." } });
+    if (!STORE_SLUG_PATTERN.test(slug) || !body) {
+      return reply.code(400).send({ error: { code: "VALIDATION_ERROR", message: "Provide valid customer, delivery address and product details." } });
     }
 
     const requestHash = createRequestFingerprint({ customerName: body.customerName.trim(), customerPhone: body.customerPhone.trim(), customerEmail: body.customerEmail?.trim() || null, deliveryAddress: { line1: body.deliveryAddress.line1.trim(), line2: body.deliveryAddress.line2?.trim() || null, city: body.deliveryAddress.city.trim(), state: body.deliveryAddress.state.trim(), pincode: body.deliveryAddress.pincode, country: body.deliveryAddress.country?.trim() || "India" }, items: [...body.items].sort((a, b) => a.productId.localeCompare(b.productId)) });
@@ -232,7 +229,7 @@ export async function registerOnlineOrderRoutes(app: FastifyInstance) {
       await client.query("BEGIN");
       const tenantResult = await client.query(
         "SELECT id FROM tenants WHERE slug = $1 AND status = 'active' LIMIT 1",
-        [request.params.slug.toLowerCase()],
+        [slug],
       );
       const tenantId = tenantResult.rows[0]?.id as string | undefined;
       if (!tenantId) {
