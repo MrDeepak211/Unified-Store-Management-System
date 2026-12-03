@@ -8,7 +8,8 @@ This checklist is an engineering work plan, not a security certification. A cont
 
 - [x] Weekly Dependabot updates for npm workspace dependencies and GitHub Actions.
 - [x] Gitleaks scan on pushes and pull requests to main/staging, plus weekly and manual runs. Full Git history is checked out.
-- [x] pnpm audit against the committed lockfile; high and critical findings block the job, with package/severity/range details published in the workflow summary.
+- [x] pnpm audit against the refreshed lockfile; high and critical findings block the job, with package/severity/range details published in the workflow summary.
+- [x] Upgrade Drizzle ORM to 0.45.4 and enforce esbuild 0.28.2 workspace-wide in package manifests; CI refreshes the lockfile and verifies the resolved graph before merge.
 - [ ] Enable GitHub Dependency Graph in repository Settings > Security & analysis before adding Dependency Review. The current repository setting does not support that action, so the workflow does not invoke it yet.
 - [ ] Confirm the revised Security workflow passes on a pull request.
 
