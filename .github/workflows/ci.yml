@@ -38,6 +38,14 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Apply database migrations
         run: pnpm db:migrate
+      - name: Bootstrap CI-only RLS smoke-test role
+        shell: bash
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE usms_runtime_test
+            NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+          GRANT usms_runtime_test TO usms;
+          SQL
       - name: Test tenant isolation and stock invariants
         run: pnpm --filter @usms/database smoke
       - name: Test API authorization guards

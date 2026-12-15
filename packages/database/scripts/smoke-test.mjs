@@ -21,11 +21,24 @@ const productA = randomUUID();
 const productB = randomUUID();
 
 try {
-  await client.query(`DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'usms_runtime_test') THEN
-      CREATE ROLE usms_runtime_test NOLOGIN NOBYPASSRLS;
-    END IF;
-  END $$`);
+  // The test role is bootstrapped once by a database administrator, not created
+  // by the restricted migration account during CI.
+  const testRole = await client.query(`
+    SELECT r.rolcanlogin, r.rolsuper, r.rolbypassrls,
+           pg_has_role(current_user, r.oid, 'MEMBER') AS migration_role_can_assume
+    FROM pg_roles r
+    WHERE r.rolname = 'usms_runtime_test'
+  `);
+  if (testRole.rowCount !== 1) {
+    throw new Error("Missing usms_runtime_test. Follow docs/STAGING-DB-SETUP.md to bootstrap it once.");
+  }
+  const role = testRole.rows[0];
+  if (role.rolcanlogin || role.rolsuper || role.rolbypassrls || !role.migration_role_can_assume) {
+    throw new Error("usms_runtime_test must be NOLOGIN, non-superuser, NOBYPASSRLS, and assumable by usms_migrator.");
+  }
+
+  // Migrations are applied by usms_migrator, which owns the application tables.
+  // Grant only the DML needed by the isolated RLS test role.
   await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON tenants, branches, products, inventory_balances,
     inventory_movements, sales_orders, sales_order_items, tenant_memberships, storefront_settings TO usms_runtime_test`);
 
