@@ -76,9 +76,18 @@ try {
 
   await client.query("BEGIN");
   await client.query("INSERT INTO tenants (id, name, slug) VALUES ($1, 'Smoke A', $2), ($3, 'Smoke B', $4)", [tenantA, `smoke-a-${tenantA.slice(0,8)}`, tenantB, `smoke-b-${tenantB.slice(0,8)}`]);
-  await client.query("INSERT INTO branches (id, tenant_id, name, code, is_default) VALUES ($1,$2,'Main','MAIN',true),($3,$4,'Main','MAIN',true)", [branchA,tenantA,branchB,tenantB]);
-  await client.query("INSERT INTO products (id, tenant_id, sku, name, price) VALUES ($1,$2,'SKU-A','Test Product A', '10.00'),($3,$4,'SKU-B','Test Product B','10.00')", [productA,tenantA,productB,tenantB]);
-  await client.query("INSERT INTO inventory_balances (tenant_id, branch_id, product_id, on_hand, reserved) VALUES ($1,$2,$3,5,2),($4,$5,$6,9,0)", [tenantA,branchA,productA,tenantB,branchB,productB]);
+
+  // Seed each tenant under its own RLS context. The migration role is intentionally
+  // not a BYPASSRLS role, so setup must satisfy the same tenant policy as application writes.
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantA]);
+  await client.query("INSERT INTO branches (id, tenant_id, name, code, is_default) VALUES ($1,$2,'Main','MAIN',true)", [branchA, tenantA]);
+  await client.query("INSERT INTO products (id, tenant_id, sku, name, price) VALUES ($1,$2,'SKU-A','Test Product A','10.00')", [productA, tenantA]);
+  await client.query("INSERT INTO inventory_balances (tenant_id, branch_id, product_id, on_hand, reserved) VALUES ($1,$2,$3,5,2)", [tenantA, branchA, productA]);
+
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantB]);
+  await client.query("INSERT INTO branches (id, tenant_id, name, code, is_default) VALUES ($1,$2,'Main','MAIN',true)", [branchB, tenantB]);
+  await client.query("INSERT INTO products (id, tenant_id, sku, name, price) VALUES ($1,$2,'SKU-B','Test Product B','10.00')", [productB, tenantB]);
+  await client.query("INSERT INTO inventory_balances (tenant_id, branch_id, product_id, on_hand, reserved) VALUES ($1,$2,$3,9,0)", [tenantB, branchB, productB]);
 
   await client.query("SET LOCAL ROLE usms_runtime_test");
   await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantA]);
@@ -122,6 +131,7 @@ try {
   const expiredOrder = randomUUID();
   await client.query("BEGIN");
   await client.query("INSERT INTO tenants (id, name, slug) VALUES ($1, 'Payment Race Test', $2)", [raceTenant, `payment-race-${raceTenant.slice(0,8)}`]);
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
   await client.query("INSERT INTO branches (id, tenant_id, name, code, is_default) VALUES ($1,$2,'Main','MAIN',true)", [raceBranch, raceTenant]);
   await client.query("INSERT INTO products (id, tenant_id, sku, name, price) VALUES ($1,$2,'RACE-SKU','Race Product', '10.00')", [raceProduct, raceTenant]);
   await client.query("INSERT INTO inventory_balances (tenant_id, branch_id, product_id, on_hand, reserved) VALUES ($1,$2,$3,10,4)", [raceTenant, raceBranch, raceProduct]);
@@ -201,6 +211,8 @@ try {
     latePaymentClient.release();
   }
 
+  await client.query("BEGIN");
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
   await client.query("DELETE FROM payments WHERE tenant_id=$1", [raceTenant]);
   await client.query("DELETE FROM sales_order_items WHERE tenant_id=$1", [raceTenant]);
   await client.query("DELETE FROM inventory_movements WHERE tenant_id=$1", [raceTenant]);
@@ -209,6 +221,7 @@ try {
   await client.query("DELETE FROM products WHERE tenant_id=$1", [raceTenant]);
   await client.query("DELETE FROM branches WHERE tenant_id=$1", [raceTenant]);
   await client.query("DELETE FROM tenants WHERE id=$1", [raceTenant]);
+  await client.query("COMMIT");
   console.log("USMS database smoke tests passed: tenant isolation, stock guards, duplicate payment serialization and expiry-vs-payment race.");
 } catch (error) {
   await client.query("ROLLBACK");
