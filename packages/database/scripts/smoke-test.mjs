@@ -40,7 +40,7 @@ try {
   // Migrations are applied by usms_migrator, which owns the application tables.
   // Grant only the DML needed by the isolated RLS test role.
   await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON tenants, branches, products, inventory_balances,
-    inventory_movements, sales_orders, sales_order_items, tenant_memberships, storefront_settings TO usms_runtime_test`);
+    inventory_movements, sales_orders, sales_order_items, payments, tenant_memberships, storefront_settings TO usms_runtime_test`);
 
   // Every tenant-owned table must enable RLS and define at least one policy.
   // This catalog guard automatically covers tables added by future migrations.
@@ -157,9 +157,13 @@ try {
   const duplicateClient = await pool.connect();
   try {
     await settleClient.query("BEGIN");
+    await settleClient.query("SET LOCAL ROLE usms_runtime_test");
+    await settleClient.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
     const firstLock = await settleClient.query("SELECT status, payment_status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [raceTenant, paidOrder]);
     if (firstLock.rows[0]?.status !== "pending") throw new Error("Payment race fixture was not pending.");
     await duplicateClient.query("BEGIN");
+    await duplicateClient.query("SET LOCAL ROLE usms_runtime_test");
+    await duplicateClient.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
     const waitingDuplicate = duplicateClient.query("SELECT status, payment_status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [raceTenant, paidOrder]);
     await new Promise((resolve) => setTimeout(resolve, 75));
     await settleClient.query("UPDATE inventory_balances SET on_hand=on_hand-2,reserved=reserved-2 WHERE tenant_id=$1 AND branch_id=$2 AND product_id=$3 AND on_hand>=2 AND reserved>=2", [raceTenant,raceBranch,raceProduct]);
@@ -170,8 +174,11 @@ try {
     const duplicateState = (await waitingDuplicate).rows[0];
     if (duplicateState?.status !== "confirmed" || duplicateState?.payment_status !== "paid") throw new Error("Concurrent duplicate payment did not observe the settled order.");
     await duplicateClient.query("COMMIT");
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
     const paidState = await client.query("SELECT on_hand,reserved FROM inventory_balances WHERE tenant_id=$1 AND branch_id=$2 AND product_id=$3", [raceTenant,raceBranch,raceProduct]);
     const paidMovements = await client.query("SELECT movement_type,COUNT(*)::int AS count FROM inventory_movements WHERE tenant_id=$1 AND reference_id=$2 GROUP BY movement_type", [raceTenant,paidOrder]);
+    await client.query("COMMIT");
     if (paidState.rows[0]?.on_hand !== 8 || paidState.rows[0]?.reserved !== 2 ||
         paidMovements.rows.reduce((sum,row)=>sum+row.count,0) !== 2) {
       throw new Error("Concurrent payment settlement deducted or released stock more than once.");
@@ -187,9 +194,13 @@ try {
   const latePaymentClient = await pool.connect();
   try {
     await expiryClient.query("BEGIN");
+    await expiryClient.query("SET LOCAL ROLE usms_runtime_test");
+    await expiryClient.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
     const expiryLock = await expiryClient.query("SELECT status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [raceTenant,expiredOrder]);
     if (expiryLock.rows[0]?.status !== "pending") throw new Error("Expired order fixture was not pending.");
     await latePaymentClient.query("BEGIN");
+    await latePaymentClient.query("SET LOCAL ROLE usms_runtime_test");
+    await latePaymentClient.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
     const waitingLatePayment = latePaymentClient.query("SELECT status,payment_status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [raceTenant,expiredOrder]);
     await new Promise((resolve) => setTimeout(resolve, 75));
     await expiryClient.query("UPDATE sales_orders SET status='cancelled',payment_status='failed' WHERE tenant_id=$1 AND id=$2 AND status='pending'", [raceTenant,expiredOrder]);
@@ -199,8 +210,11 @@ try {
     const lateState = (await waitingLatePayment).rows[0];
     if (lateState?.status !== "cancelled" || lateState?.payment_status !== "failed") throw new Error("Late payment did not observe expired/cancelled order.");
     await latePaymentClient.query("COMMIT");
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
     const expiredStock = await client.query("SELECT on_hand,reserved FROM inventory_balances WHERE tenant_id=$1 AND branch_id=$2 AND product_id=$3", [raceTenant,raceBranch,raceProduct]);
     const expiredMovements = await client.query("SELECT COUNT(*)::int AS count FROM inventory_movements WHERE tenant_id=$1 AND reference_id=$2", [raceTenant,expiredOrder]);
+    await client.query("COMMIT");
     if (expiredStock.rows[0]?.on_hand !== 8 || expiredStock.rows[0]?.reserved !== 0 || expiredMovements.rows[0]?.count !== 1) {
       throw new Error("Late payment after expiry incorrectly deducted stock or released the reservation twice.");
     }
