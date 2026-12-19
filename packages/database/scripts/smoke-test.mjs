@@ -145,6 +145,10 @@ try {
     "INSERT INTO sales_order_items (tenant_id, order_id, product_id, quantity, unit_price, tax_rate, line_total) VALUES ($1,$2,$3,2,10,0,20),($1,$4,$3,2,10,0,20)",
     [raceTenant, paidOrder, raceProduct, expiredOrder],
   );
+  // The payments table is owned/privileged separately; exercise its fixture writes
+  // using the same restricted RLS test role as the concurrency checks.
+  await client.query("SET LOCAL ROLE usms_runtime_test");
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
   await client.query(
     `INSERT INTO payments (tenant_id, sales_order_id, provider, provider_order_id, amount_paise, currency, status, idempotency_key)
      VALUES ($1,$2,'razorpay','race-provider-paid',2000,'INR','created','race-payment-paid'),
