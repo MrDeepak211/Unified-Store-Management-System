@@ -30,7 +30,8 @@ Do not point either secret at a production database. The migration account needs
 Deploy the Fastify API as a separate Node.js service. Configure server-side environment variables from `apps/api/.env.example`:
 
 - `DATABASE_URL`: a least-privilege runtime database connection, not the migration account.
-- `DATABASE_SSL=true` when the provider requires TLS; provide the provider CA certificate using the runtime's supported configuration.
+- `DATABASE_SSL=true` when the provider requires TLS. The API always enables certificate verification when TLS is on.
+- `DATABASE_CA_CERT`: optional provider CA certificate in PEM format when the provider CA is not in the Node.js trust store. In hosting dashboards, store the PEM with literal `\\n` newline sequences; the API converts them to PEM newlines. Keep it server-side. If the CA is supplied, `DATABASE_SSL=true` is required.
 - `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, and `SUPABASE_JWT_AUDIENCE`: values from the staging Supabase Auth project.
 - `WEB_ORIGIN`: exact HTTPS origins of the staging POS and storefront.
 - `ORDER_TRACKING_SECRET`: a unique random secret of at least 32 characters.
