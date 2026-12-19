@@ -210,8 +210,11 @@ try {
     const lateState = (await waitingLatePayment).rows[0];
     if (lateState?.status !== "cancelled" || lateState?.payment_status !== "failed") throw new Error("Late payment did not observe expired/cancelled order.");
     await latePaymentClient.query("COMMIT");
+    await client.query("BEGIN");
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
     const expiredStock = await client.query("SELECT on_hand,reserved FROM inventory_balances WHERE tenant_id=$1 AND branch_id=$2 AND product_id=$3", [raceTenant,raceBranch,raceProduct]);
     const expiredMovements = await client.query("SELECT COUNT(*)::int AS count FROM inventory_movements WHERE tenant_id=$1 AND reference_id=$2", [raceTenant,expiredOrder]);
+    await client.query("COMMIT");
     if (expiredStock.rows[0]?.on_hand !== 8 || expiredStock.rows[0]?.reserved !== 0 || expiredMovements.rows[0]?.count !== 1) {
       throw new Error("Late payment after expiry incorrectly deducted stock or released the reservation twice.");
     }
