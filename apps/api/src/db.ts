@@ -6,12 +6,19 @@ export function getPool(): Pool {
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL is not configured. Copy .env.example and configure PostgreSQL.");
   }
+  const sslEnabled = process.env.DATABASE_SSL === "true";
+  const databaseCaCert = process.env.DATABASE_CA_CERT?.replace(/\\n/g, "\n");
+  if (databaseCaCert && !sslEnabled) {
+    throw new Error("DATABASE_CA_CERT requires DATABASE_SSL=true.");
+  }
   pool ??= new Pool({
     connectionString: process.env.DATABASE_URL,
     max: Number(process.env.DB_POOL_MAX ?? 10),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
-    ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined,
+    ssl: sslEnabled
+      ? { rejectUnauthorized: true, ...(databaseCaCert ? { ca: databaseCaCert } : {}) }
+      : undefined,
   });
   return pool;
 }
