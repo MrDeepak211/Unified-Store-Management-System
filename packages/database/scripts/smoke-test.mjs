@@ -33,6 +33,14 @@ try {
     throw new Error("Missing usms_runtime_test. Follow docs/STAGING-DB-SETUP.md to bootstrap it once.");
   }
   const role = testRole.rows[0];
+  const roleContext = await client.query(`
+    SELECT session_user AS session_role,
+           current_user AS effective_role,
+           current_setting('role') AS active_role_setting,
+           pg_has_role(session_user, 'usms_runtime_test', 'MEMBER') AS session_can_assume_test,
+           pg_has_role(current_user, 'usms_runtime_test', 'MEMBER') AS effective_can_assume_test
+  `);
+  console.log("Smoke-test role context:", JSON.stringify(roleContext.rows[0]));
   if (role.rolcanlogin || role.rolsuper || role.rolbypassrls || !role.migration_role_can_assume) {
     throw new Error("usms_runtime_test must be NOLOGIN, non-superuser, NOBYPASSRLS, and assumable by usms_migrator.");
   }
