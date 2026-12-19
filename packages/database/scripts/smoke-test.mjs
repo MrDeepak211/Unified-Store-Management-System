@@ -149,6 +149,22 @@ try {
   // using the same restricted RLS test role as the concurrency checks.
   await client.query("SET LOCAL ROLE usms_runtime_test");
   await client.query("SELECT set_config('app.tenant_id', $1, true)", [raceTenant]);
+  const paymentPrivileges = await client.query(`
+    SELECT current_user AS effective_role,
+           session_user AS login_role,
+           has_schema_privilege(current_user, 'public', 'USAGE') AS schema_usage,
+           has_table_privilege(current_user, 'public.payments', 'INSERT') AS can_insert,
+           has_table_privilege(current_user, 'public.payments', 'SELECT') AS can_select,
+           pg_get_userbyid(c.relowner) AS table_owner,
+           pg_has_role(current_user, c.relowner, 'USAGE') AS owner_role_usage
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname = 'payments'
+  `);
+  console.log("Payment fixture privilege diagnostics:", JSON.stringify(paymentPrivileges.rows[0] ?? null));
+  if (paymentPrivileges.rowCount !== 1 || !paymentPrivileges.rows[0].can_insert) {
+    throw new Error("Payment fixture role lacks effective INSERT privilege on public.payments; inspect the preceding safe privilege diagnostics.");
+  }
   await client.query(
     `INSERT INTO payments (tenant_id, sales_order_id, provider, provider_order_id, amount_paise, currency, status, idempotency_key)
      VALUES ($1,$2,'razorpay','race-provider-paid',2000,'INR','created','race-payment-paid'),
